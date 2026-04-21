@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EPICS · Manatee Photo-ID System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1c2330;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #e6edf3;
+    --text2: #8b949e;
+    --text3: #484f58;
+    --accent: #2ea043;
+    --accent2: #3fb950;
+    --blue: #388bfd;
+    --orange: #f78166;
+    --yellow: #e3b341;
+    --purple: #bc8cff;
+    --teal: #39d353;
+    --red: #ff7b72;
+    --mono: 'Space Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; background:var(--bg); color:var(--text); font-family:var(--sans); overflow:hidden; }
+
+  /* LAYOUT */
+  .app { display:grid; grid-template-rows:52px 1fr; height:100vh; }
+
+  /* HEADER */
+  header {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 20px; border-bottom:1px solid var(--border);
+    background:var(--surface); z-index:10;
+  }
+  .logo { display:flex; align-items:center; gap:10px; }
+  .logo-icon {
+    width:28px; height:28px; border-radius:6px;
+    background:linear-gradient(135deg, #2ea043, #388bfd);
+    display:flex; align-items:center; justify-content:center; font-size:14px;
+  }
+  .logo-text { font-family:var(--mono); font-size:13px; font-weight:700; letter-spacing:0.05em; }
+  .logo-sub { font-size:11px; color:var(--text2); margin-left:2px; }
+  .header-meta { display:flex; align-items:center; gap:12px; }
+  .db-pill {
+    font-family:var(--mono); font-size:10px; padding:3px 10px;
+    border:1px solid var(--border2); border-radius:20px; color:var(--text2);
+    display:flex; align-items:center; gap:5px;
+  }
+  .db-pill::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--accent); display:block; animation:pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .nsf-badge { font-size:10px; color:var(--text3); font-family:var(--mono); }
+
+  /* MAIN */
+  .main { display:grid; grid-template-columns:1fr 300px; overflow:hidden; }
+
+  /* LEFT: CANVAS PANEL */
+  .canvas-panel { display:flex; flex-direction:column; background:var(--bg); }
+
+  .panel-bar {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:8px 16px; border-bottom:1px solid var(--border);
+    background:var(--surface); min-height:42px;
+  }
+  .panel-label { font-family:var(--mono); font-size:10px; color:var(--text2); letter-spacing:0.1em; text-transform:uppercase; }
+  .img-id { font-family:var(--mono); font-size:11px; color:var(--blue); }
+
+  /* TOOLBAR */
+  .toolbar {
+    display:flex; align-items:center; gap:6px; padding:8px 14px;
+    border-bottom:1px solid var(--border); background:var(--surface2); flex-wrap:wrap;
+  }
+  .tool-group { display:flex; gap:4px; }
+  .sep { width:1px; background:var(--border2); height:22px; margin:0 4px; }
+  .tbtn {
+    font-family:var(--mono); font-size:10px; padding:5px 10px;
+    border:1px solid var(--border2); border-radius:5px;
+    background:transparent; color:var(--text2); cursor:pointer;
+    transition:all 0.15s; display:flex; align-items:center; gap:5px;
+    white-space:nowrap;
+  }
+  .tbtn:hover { border-color:rgba(255,255,255,0.25); color:var(--text); background:rgba(255,255,255,0.05); }
+  .tbtn.active { border-color:var(--blue); color:var(--blue); background:rgba(56,139,253,0.1); }
+  .tbtn.danger:hover { border-color:var(--red); color:var(--red); background:rgba(255,123,114,0.1); }
+  .tbtn.success { border-color:var(--accent); color:var(--accent); background:rgba(46,160,67,0.12); }
+  .tbtn.success:hover { background:rgba(46,160,67,0.2); }
+
+  .colors { display:flex; gap:5px; align-items:center; }
+  .cdot {
+    width:18px; height:18px; border-radius:50%; cursor:pointer;
+    border:2px solid transparent; transition:all 0.15s;
+    position:relative;
+  }
+  .cdot:hover { transform:scale(1.15); }
+  .cdot.active { border-color:white; box-shadow:0 0 0 1px rgba(255,255,255,0.3); }
+
+  .size-ctrl { display:flex; align-items:center; gap:6px; margin-left:auto; }
+  .size-ctrl label { font-family:var(--mono); font-size:10px; color:var(--text3); }
+  .size-ctrl input[type=range] {
+    width:70px; height:4px; -webkit-appearance:none; appearance:none;
+    background:var(--border2); border-radius:2px; cursor:pointer;
+  }
+  .size-ctrl input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance:none; width:12px; height:12px; border-radius:50%;
+    background:var(--blue); border:none;
+  }
+  .size-val { font-family:var(--mono); font-size:10px; color:var(--text2); min-width:16px; }
+
+  .scar-info { font-family:var(--mono); font-size:10px; color:var(--text3); }
+  .scar-info span { color:var(--yellow); }
+
+  /* CANVAS WRAP */
+  .canvas-wrap {
+    flex:1; position:relative; background:#0a0d10;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+  }
+  .canvas-wrap canvas { display:block; }
+  #mainCanvas { cursor:crosshair; touch-action:none; }
+  #overlayCanvas { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); pointer-events:none; }
+
+  .canvas-hint {
+    position:absolute; bottom:14px; left:50%; transform:translateX(-50%);
+    font-family:var(--mono); font-size:10px; color:var(--text3);
+    background:rgba(0,0,0,0.6); padding:4px 12px; border-radius:20px;
+    pointer-events:none; transition:opacity 0.3s;
+  }
+
+  /* RIGHT: RESULTS PANEL */
+  .results-panel {
+    display:flex; flex-direction:column;
+    border-left:1px solid var(--border);
+    background:var(--surface);
+  }
+
+  /* PARAMS */
+  .params-section { padding:12px 14px; border-bottom:1px solid var(--border); }
+  .params-title { font-family:var(--mono); font-size:9px; color:var(--text3); text-transform:uppercase; letter-spacing:0.12em; margin-bottom:10px; }
+  .param { margin-bottom:8px; }
+  .param-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+  .param-name { font-size:11px; color:var(--text2); }
+  .param-value { font-family:var(--mono); font-size:11px; color:var(--yellow); }
+  .param input[type=range] {
+    width:100%; height:3px; -webkit-appearance:none; appearance:none;
+    background:var(--border2); border-radius:2px; cursor:pointer;
+  }
+  .param input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance:none; width:10px; height:10px; border-radius:50%;
+    background:var(--yellow); border:none;
+  }
+  .param select {
+    width:100%; background:var(--surface2); border:1px solid var(--border2);
+    color:var(--text); font-size:11px; padding:5px 8px; border-radius:5px;
+    font-family:var(--sans); cursor:pointer; outline:none;
+  }
+  .scar-weight-row { display:flex; gap:6px; margin-top:4px; }
+  .sw-label { font-size:10px; color:var(--text3); padding:3px 7px; border:1px solid var(--border); border-radius:12px; cursor:pointer; transition:all 0.15s; }
+  .sw-label.active { border-color:var(--purple); color:var(--purple); background:rgba(188,140,255,0.1); }
+
+  /* SEARCH BTN */
+  .search-wrap { padding:10px 14px; }
+  .search-btn {
+    width:100%; padding:10px; font-family:var(--mono); font-size:12px;
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    cursor:pointer; transition:all 0.15s; letter-spacing:0.03em;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  .search-btn:hover { background:var(--accent2); transform:translateY(-1px); }
+  .search-btn:disabled { background:var(--surface2); color:var(--text3); cursor:default; transform:none; }
+
+  /* RESULTS */
+  .results-header {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:8px 14px 6px; border-bottom:1px solid var(--border);
+  }
+  .results-count { font-family:var(--mono); font-size:10px; color:var(--text2); }
+  .results-time { font-family:var(--mono); font-size:10px; color:var(--text3); }
+
+  .results-list { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .results-list::-webkit-scrollbar { width:3px; }
+  .results-list::-webkit-scrollbar-track { background:transparent; }
+  .results-list::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
+
+  .result-card {
+    border:1px solid var(--border); border-radius:8px;
+    background:var(--surface2); overflow:hidden; cursor:pointer;
+    transition:all 0.15s; animation:slideIn 0.3s ease forwards;
+    opacity:0; transform:translateY(8px);
+  }
+  @keyframes slideIn { to { opacity:1; transform:translateY(0); } }
+  .result-card:hover { border-color:var(--border2); background:var(--surface); }
+  .result-card.top-match { border-color:rgba(46,160,67,0.5); }
+  .result-card.top-match:hover { border-color:var(--accent); }
+
+  .result-thumb {
+    height:80px; background:#0a0d10; position:relative; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .result-thumb canvas { display:block; }
+
+  .rank-badge {
+    position:absolute; top:6px; left:6px;
+    font-family:var(--mono); font-size:9px; padding:2px 6px;
+    border-radius:3px; font-weight:700;
+  }
+  .rank-1 { background:rgba(46,160,67,0.3); color:var(--accent2); border:1px solid rgba(46,160,67,0.4); }
+  .rank-2 { background:rgba(56,139,253,0.3); color:var(--blue); border:1px solid rgba(56,139,253,0.4); }
+  .rank-n { background:rgba(255,255,255,0.05); color:var(--text2); border:1px solid var(--border); }
+
+  .score-bar {
+    position:absolute; bottom:0; left:0; height:2px;
+    background:linear-gradient(90deg, var(--accent), var(--blue));
+    transition:width 0.5s ease;
+  }
+
+  .result-body { padding:8px 10px; }
+  .result-id { font-family:var(--mono); font-size:11px; color:var(--text); margin-bottom:4px; display:flex; justify-content:space-between; }
+  .result-score { color:var(--accent2); }
+  .result-tags { display:flex; gap:4px; flex-wrap:wrap; }
+  .rtag {
+    font-size:9px; font-family:var(--mono); padding:2px 6px;
+    border-radius:3px; border:1px solid var(--border2); color:var(--text3);
+  }
+  .rtag.scar { border-color:rgba(247,129,102,0.4); color:var(--orange); }
+  .rtag.region { border-color:rgba(56,139,253,0.3); color:var(--blue); }
+
+  /* EMPTY STATE */
+  .empty-state {
+    flex:1; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:8px; padding:24px;
+    text-align:center;
+  }
+  .empty-glyph { font-size:32px; opacity:0.15; font-family:var(--mono); }
+  .empty-text { font-size:12px; color:var(--text3); line-height:1.6; }
+
+  /* LOADING */
+  .loading-state {
+    flex:1; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:12px;
+  }
+  .progress-bar-wrap { width:160px; height:2px; background:var(--border2); border-radius:1px; overflow:hidden; }
+  .progress-bar-fill { height:100%; background:linear-gradient(90deg, var(--accent), var(--blue)); border-radius:1px; animation:progressAnim 2s ease forwards; }
+  @keyframes progressAnim { 0%{width:0%} 60%{width:80%} 100%{width:95%} }
+  .loading-text { font-family:var(--mono); font-size:10px; color:var(--text3); }
+  .loading-steps { display:flex; flex-direction:column; gap:4px; width:160px; }
+  .lstep { font-family:var(--mono); font-size:9px; color:var(--text3); display:flex; align-items:center; gap:6px; }
+  .lstep.done { color:var(--accent); }
+  .lstep.active { color:var(--yellow); }
+  .lstep::before { content:'·'; }
+  .lstep.done::before { content:'✓'; }
+  .lstep.active::before { content:'▸'; }
+
+  /* STATUS BAR */
+  .status-bar {
+    padding:5px 14px; border-top:1px solid var(--border);
+    font-family:var(--mono); font-size:9px; color:var(--text3);
+    display:flex; align-items:center; gap:8px;
+  }
+  .status-dot { width:5px; height:5px; border-radius:50%; background:var(--accent); }
+
+  /* MODAL */
+  .modal-overlay {
+    display:none; position:fixed; inset:0;
+    background:rgba(0,0,0,0.8); z-index:100;
+    align-items:center; justify-content:center;
+  }
+  .modal-overlay.open { display:flex; }
+  .modal {
+    background:var(--surface); border:1px solid var(--border2);
+    border-radius:12px; padding:24px; max-width:480px; width:90%;
+  }
+  .modal h2 { font-family:var(--mono); font-size:14px; color:var(--text); margin-bottom:16px; }
+  .modal-content { font-size:13px; color:var(--text2); line-height:1.7; }
+  .modal-content code { font-family:var(--mono); font-size:11px; color:var(--blue); background:var(--surface2); padding:1px 5px; border-radius:3px; }
+  .modal-close { margin-top:16px; font-family:var(--mono); font-size:11px; padding:8px 16px; background:transparent; border:1px solid var(--border2); color:var(--text2); border-radius:5px; cursor:pointer; }
+  .modal-close:hover { border-color:var(--text2); color:var(--text); }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🐟</div>
+      <div>
+        <div class="logo-text">EPICS <span class="logo-sub">· TOOLS</span></div>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div class="db-pill">500,000 images · FAU database</div>
+      <div class="nsf-badge">NSF 2024–2029</div>
+      <button class="tbtn" onclick="showInfo()">? info</button>
+    </div>
+  </header>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- LEFT: CANVAS PANEL -->
+    <div class="canvas-panel">
+      <div class="panel-bar">
+        <span class="panel-label">Query Image</span>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span class="scar-info">Marks: <span id="markCount">0</span></span>
+          <span class="img-id">MAN-2024-Q001</span>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="tool-group">
+          <button class="tbtn active" id="btnDraw" onclick="setTool('draw')">✏ Draw</button>
+          <button class="tbtn" id="btnErase" onclick="setTool('erase')">◻ Erase</button>
+        </div>
+        <div class="sep"></div>
+        <div class="colors" id="colorPicker">
+          <div class="cdot active" style="background:#ff6b35" data-color="#ff6b35" title="Propeller scar" onclick="setColor(this)"></div>
+          <div class="cdot" style="background:#388bfd" data-color="#388bfd" title="Boat strike" onclick="setColor(this)"></div>
+          <div class="cdot" style="background:#e3b341" data-color="#e3b341" title="Old healed scar" onclick="setColor(this)"></div>
+          <div class="cdot" style="background:#bc8cff" data-color="#bc8cff" title="Entanglement mark" onclick="setColor(this)"></div>
+          <div class="cdot" style="background:#39d353" data-color="#39d353" title="Natural marking" onclick="setColor(this)"></div>
+        </div>
+        <div class="sep"></div>
+        <button class="tbtn" id="btnUndo" onclick="undo()">↩ Undo</button>
+        <button class="tbtn danger" onclick="clearCanvas()">✕ Clear</button>
+        <div class="sep"></div>
+        <div class="size-ctrl">
+          <label>Brush</label>
+          <input type="range" id="brushSlider" min="2" max="28" value="8" oninput="updateBrush(this.value)">
+          <span class="size-val" id="brushVal">8</span>
+        </div>
+      </div>
+
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="mainCanvas"></canvas>
+        <canvas id="overlayCanvas"></canvas>
+        <div class="canvas-hint" id="hint">Draw scar marks on the manatee to identify it</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: RESULTS PANEL -->
+    <div class="results-panel">
+      <!-- PARAMS -->
+      <div class="params-section">
+        <div class="params-title">Search Parameters</div>
+
+        <div class="param">
+          <div class="param-header">
+            <span class="param-name">Top-K results</span>
+            <span class="param-value" id="topKVal">10</span>
+          </div>
+          <input type="range" min="3" max="30" value="10" oninput="document.getElementById('topKVal').textContent=this.value" id="topKSlider">
+        </div>
+
+        <div class="param">
+          <div class="param-header">
+            <span class="param-name">Min confidence</span>
+            <span class="param-value" id="confVal">65%</span>
+          </div>
+          <input type="range" min="40" max="99" value="65" oninput="document.getElementById('confVal').textContent=this.value+'%'" id="confSlider">
+        </div>
+
+        <div class="param" style="margin-bottom:6px">
+          <div class="param-header" style="margin-bottom:4px">
+            <span class="param-name">FL Region</span>
+          </div>
+          <select id="regionSelect">
+            <option value="all">All Florida regions</option>
+            <option value="crystal">Crystal River</option>
+            <option value="blue">Blue Spring SP</option>
+            <option value="tampa">Tampa Bay</option>
+            <option value="homosassa">Homosassa Springs</option>
+            <option value="everglades">Everglades NP</option>
+          </select>
+        </div>
+
+        <div class="param">
+          <div class="param-header">
+            <span class="param-name">Sketch influence</span>
+          </div>
+          <div class="scar-weight-row">
+            <span class="sw-label" onclick="setSW(this,'sketch-only')">Sketch only</span>
+            <span class="sw-label active" onclick="setSW(this,'balanced')">Balanced</span>
+            <span class="sw-label" onclick="setSW(this,'body-shape')">Body shape</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEARCH BTN -->
+      <div class="search-wrap">
+        <button class="search-btn" id="searchBtn" onclick="runSearch()">
+          ▶ Search 500K Images
+        </button>
+      </div>
+
+      <!-- RESULTS AREA -->
+      <div class="results-header" id="resultsHeader" style="display:none">
+        <span class="results-count" id="resultsCount">— results</span>
+        <span class="results-time" id="resultsTime"></span>
+      </div>
+
+      <div id="resultsArea">
+        <div class="empty-state">
+          <div class="empty-glyph">◎</div>
+          <div class="empty-text">Draw scar marks on the<br>query image, then run search.<br><br>Each color = scar type</div>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <div class="status-dot"></div>
+        <span id="statusText">XAI sketch-based retrieval · FAU EPICS</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- INFO MODAL -->
+<div class="modal-overlay" id="infoModal" onclick="if(event.target===this)closeInfo()">
+  <div class="modal">
+    <h2>EPICS · Prototype v0.1</h2>
+    <div class="modal-content">
+      This prototype demonstrates the <strong>sketch-based photo-ID interface</strong> for Florida manatee conservation.<br><br>
+      <strong>How it works:</strong><br>
+      1. Draw scar marks on the query image using the canvas tools<br>
+      2. Each color encodes a scar type: <code>orange</code> = propeller, <code>blue</code> = boat strike, <code>yellow</code> = healed, <code>purple</code> = entanglement<br>
+      3. The XAI model converts your sketch into a descriptor and compares it against the database<br>
+      4. Matched results are returned ranked by similarity score<br><br>
+      <strong>Production notes:</strong><br>
+      In production, the sketch descriptor is sent to Dr. Zhu's backend model via REST API. This prototype uses a simulated response to demonstrate the full UI/UX flow.<br><br>
+      Built for: <code>Florida Atlantic University · Dr. Xingquan Zhu</code><br>
+      NSF Grant: <code>2024–2029</code>
+    </div>
+    <button class="modal-close" onclick="closeInfo()">Close</button>
+  </div>
+</div>
+
+<script>
+// ─── STATE ───────────────────────────────────────────────────────
+let tool = 'draw';
+let color = '#ff6b35';
+let brushSize = 8;
+let drawing = false;
+let strokes = [];
+let currentStroke = null;
+let markCount = 0;
+let canvasW, canvasH;
+let swMode = 'balanced';
+
+const mainCanvas = document.getElementById('mainCanvas');
+const ctx = mainCanvas.getContext('2d');
+const overlayCanvas = document.getElementById('overlayCanvas');
+const octx = overlayCanvas.getContext('2d');
+const wrap = document.getElementById('canvasWrap');
+
+// ─── MANATEE DRAWING ─────────────────────────────────────────────
+function drawManatee(c, w, h) {
+  const context = c.getContext('2d');
+  context.clearRect(0, 0, w, h);
+
+  // Dark water bg
+  const bg = context.createRadialGradient(w/2, h*0.6, 0, w/2, h/2, w*0.7);
+  bg.addColorStop(0, '#0f1f2e');
+  bg.addColorStop(1, '#050c14');
+  context.fillStyle = bg;
+  context.fillRect(0, 0, w, h);
+
+  // Water caustics (subtle)
+  context.save();
+  context.globalAlpha = 0.04;
+  for (let i = 0; i < 8; i++) {
+    context.beginPath();
+    context.ellipse(w*0.1 + i*w*0.11, h*0.3 + Math.sin(i)*h*0.15, 40+i*10, 15, i*0.3, 0, Math.PI*2);
+    context.strokeStyle = '#4af';
+    context.lineWidth = 1;
+    context.stroke();
+  }
+  context.restore();
+
+  const cx = w/2, cy = h/2 + h*0.04;
+  const sx = w/540, sy = h/340;
+
+  context.save();
+  context.translate(cx, cy);
+  context.scale(sx, sy);
+
+  // Shadow beneath
+  context.save();
+  context.globalAlpha = 0.25;
+  const sh = context.createRadialGradient(0, 80, 0, 0, 80, 130);
+  sh.addColorStop(0, '#000');
+  sh.addColorStop(1, 'transparent');
+  context.fillStyle = sh;
+  context.ellipse(0, 80, 130, 30, 0, 0, Math.PI*2);
+  context.fill();
+  context.restore();
+
+  // Main body
+  context.fillStyle = '#5a6068';
+  context.beginPath();
+  context.ellipse(0, 0, 180, 72, 0, 0, Math.PI*2);
+  context.fill();
+
+  // Body highlight (dorsal)
+  const dh = context.createRadialGradient(0, -40, 0, 0, -20, 160);
+  dh.addColorStop(0, 'rgba(160,170,180,0.18)');
+  dh.addColorStop(1, 'transparent');
+  context.fillStyle = dh;
+  context.beginPath();
+  context.ellipse(0, 0, 175, 68, 0, 0, Math.PI*2);
+  context.fill();
+
+  // Tail / fluke
+  context.fillStyle = '#4e555e';
+  context.beginPath();
+  context.ellipse(-168, 10, 42, 58, -0.18, 0, Math.PI*2);
+  context.fill();
+  // Fluke notch
+  context.fillStyle = '#050c14';
+  context.beginPath();
+  context.ellipse(-178, 12, 14, 10, 0.2, 0, Math.PI*2);
+  context.fill();
+
+  // Head
+  context.fillStyle = '#585f68';
+  context.beginPath();
+  context.ellipse(168, 6, 46, 38, 0.1, 0, Math.PI*2);
+  context.fill();
+  // Snout
+  context.fillStyle = '#4e555e';
+  context.beginPath();
+  context.ellipse(206, 12, 22, 20, 0.3, 0, Math.PI*2);
+  context.fill();
+
+  // Flippers
+  context.fillStyle = '#505760';
+  context.beginPath();
+  context.ellipse(80, 58, 28, 14, 0.4, 0, Math.PI*2);
+  context.fill();
+  context.beginPath();
+  context.ellipse(-20, 58, 28, 14, -0.3, 0, Math.PI*2);
+  context.fill();
+  // dorsal flipper hints
+  context.beginPath();
+  context.ellipse(80, -58, 22, 10, 0.35, 0, Math.PI*2);
+  context.fill();
+  context.beginPath();
+  context.ellipse(-20, -58, 22, 10, -0.25, 0, Math.PI*2);
+  context.fill();
+
+  // Skin texture wrinkles
+  context.save();
+  context.globalAlpha = 0.12;
+  context.strokeStyle = '#fff';
+  context.lineWidth = 1.5;
+  [[-60,20,-30,-15],[-100,25,-65,-12],[-10,18,20,-10],[40,22,70,-14],[110,20,140,-10]].forEach(([x1,y1,x2,y2])=>{
+    context.beginPath();
+    context.moveTo(x1,y1);
+    context.quadraticCurveTo((x1+x2)/2, (y1+y2)/2+12, x2, y2);
+    context.stroke();
+  });
+  context.restore();
+
+  // Eye
+  context.fillStyle = '#1a1a1a';
+  context.beginPath();
+  context.arc(168, -4, 7, 0, Math.PI*2);
+  context.fill();
+  context.fillStyle = '#333';
+  context.beginPath();
+  context.arc(168, -4, 5, 0, Math.PI*2);
+  context.fill();
+  context.fillStyle = 'rgba(255,255,255,0.5)';
+  context.beginPath();
+  context.arc(170, -6, 2, 0, Math.PI*2);
+  context.fill();
+
+  // Nostrils
+  context.fillStyle = '#2a2f36';
+  context.beginPath();
+  context.ellipse(210, 4, 4, 3, 0.3, 0, Math.PI*2);
+  context.fill();
+  context.beginPath();
+  context.ellipse(210, 14, 4, 3, -0.2, 0, Math.PI*2);
+  context.fill();
+
+  context.restore();
+}
+
+// ─── CANVAS SETUP ────────────────────────────────────────────────
+function setupCanvas() {
+  const r = wrap.getBoundingClientRect();
+  canvasW = r.width;
+  canvasH = r.height;
+  mainCanvas.width = canvasW;
+  mainCanvas.height = canvasH;
+  overlayCanvas.width = canvasW;
+  overlayCanvas.height = canvasH;
+  overlayCanvas.style.top = '50%';
+  overlayCanvas.style.left = '50%';
+  overlayCanvas.style.transform = 'translate(-50%, -50%)';
+
+  drawManatee(mainCanvas, canvasW, canvasH);
+  redrawStrokes();
+}
+
+// ─── STROKE DRAWING ──────────────────────────────────────────────
+function redrawStrokes() {
+  drawManatee(mainCanvas, canvasW, canvasH);
+  for (const s of strokes) {
+    if (!s.points || s.points.length < 2 || s.tool === 'erase') continue;
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.shadowColor = s.color;
+    ctx.shadowBlur = 6;
+    ctx.lineWidth = s.size;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s.points[0].x, s.points[0].y);
+    for (let i = 1; i < s.points.length; i++) {
+      const mid = { x: (s.points[i-1].x + s.points[i].x) / 2, y: (s.points[i-1].y + s.points[i].y) / 2 };
+      ctx.quadraticCurveTo(s.points[i-1].x, s.points[i-1].y, mid.x, mid.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Check if a point is close enough to any point in a stroke
+function strokeHitTest(stroke, px, py, radius) {
+  for (const pt of stroke.points) {
+    const dx = pt.x - px, dy = pt.y - py;
+    if (dx*dx + dy*dy <= radius*radius) return true;
+  }
+  return false;
+}
+
+// Called while erasing — remove any drawn strokes that the erase path touches
+function eraseStrokesNear(erasePoints, radius) {
+  strokes = strokes.filter(s => {
+    if (s.tool === 'erase') return false; // drop old erase strokes too
+    for (const ep of erasePoints) {
+      if (strokeHitTest(s, ep.x, ep.y, radius)) return false;
+    }
+    return true;
+  });
+  markCount = strokes.filter(s => s.tool !== 'erase').length;
+  document.getElementById('markCount').textContent = markCount;
+  redrawStrokes();
+}
+
+function getPos(e) {
+  const r = mainCanvas.getBoundingClientRect();
+  const cl = e.touches ? e.touches[0] : e;
+  return {
+    x: (cl.clientX - r.left) * (mainCanvas.width / r.width),
+    y: (cl.clientY - r.top) * (mainCanvas.height / r.height)
+  };
+}
+
+mainCanvas.addEventListener('mousedown', e => {
+  drawing = true;
+  const p = getPos(e);
+  if (tool === 'erase') {
+    currentStroke = { points: [p], tool: 'erase' };
+    eraseStrokesNear([p], brushSize + 10);
+  } else {
+    currentStroke = { points: [p], color, size: brushSize, tool };
+    strokes.push(currentStroke);
+    markCount++;
+    document.getElementById('markCount').textContent = markCount;
+  }
+  document.getElementById('hint').style.opacity = '0';
+});
+mainCanvas.addEventListener('mousemove', e => {
+  if (!drawing) return;
+  const p = getPos(e);
+  currentStroke.points.push(p);
+  if (tool === 'erase') {
+    eraseStrokesNear(currentStroke.points, brushSize + 10);
+  } else {
+    redrawStrokes();
+  }
+});
+mainCanvas.addEventListener('mouseup', () => { drawing = false; currentStroke = null; });
+mainCanvas.addEventListener('mouseleave', () => { drawing = false; });
+mainCanvas.addEventListener('touchstart', e => { e.preventDefault(); mainCanvas.dispatchEvent(new MouseEvent('mousedown', { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY })); });
+mainCanvas.addEventListener('touchmove', e => { e.preventDefault(); mainCanvas.dispatchEvent(new MouseEvent('mousemove', { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY })); });
+mainCanvas.addEventListener('touchend', () => mainCanvas.dispatchEvent(new MouseEvent('mouseup')));
+
+// ─── TOOLS ───────────────────────────────────────────────────────
+function setTool(t) {
+  tool = t;
+  ['Draw','Erase'].forEach(n => document.getElementById('btn'+n)?.classList.remove('active'));
+  document.getElementById('btn' + t.charAt(0).toUpperCase() + t.slice(1))?.classList.add('active');
+  wrap.style.cursor = t === 'erase' ? 'cell' : 'crosshair';
+}
+function setColor(el) {
+  color = el.dataset.color;
+  document.querySelectorAll('.cdot').forEach(d => d.classList.remove('active'));
+  el.classList.add('active');
+  if (tool === 'erase') setTool('draw');
+}
+function updateBrush(v) {
+  brushSize = +v;
+  document.getElementById('brushVal').textContent = v;
+}
+function undo() {
+  const last = [...strokes].reverse().find(s => s.tool !== 'erase');
+  if (!last) return;
+  strokes.splice(strokes.lastIndexOf(last), 1);
+  markCount = Math.max(0, markCount - 1);
+  document.getElementById('markCount').textContent = markCount;
+  redrawStrokes();
+}
+function clearCanvas() {
+  strokes = []; markCount = 0;
+  document.getElementById('markCount').textContent = '0';
+  document.getElementById('hint').style.opacity = '1';
+  redrawStrokes();
+}
+function setSW(el, mode) {
+  swMode = mode;
+  document.querySelectorAll('.sw-label').forEach(e => e.classList.remove('active'));
+  el.classList.add('active');
+}
+
+// ─── MOCK DATABASE ────────────────────────────────────────────────
+const DB = [
+  { id:'MAN-2019-1842', score:96, region:'Crystal River', scars:['propeller','dorsal-left'], lat:28.89, lon:-82.60, sightings:14, notes:'Distinctive tri-cut propeller scar, right flank' },
+  { id:'MAN-2021-0934', score:88, region:'Blue Spring SP', scars:['propeller','boat-strike'], lat:28.95, lon:-81.34, sightings:9, notes:'Two-line propeller scar, posterior dorsal' },
+  { id:'MAN-2020-3301', score:81, region:'Tampa Bay',      scars:['boat-strike'],              lat:27.83, lon:-82.67, sightings:6, notes:'Blunt impact scarring, anterior region' },
+  { id:'MAN-2022-1156', score:74, region:'Homosassa',      scars:['healed','natural'],         lat:28.78, lon:-82.60, sightings:22, notes:'Well-documented individual, migratory pattern' },
+  { id:'MAN-2023-0089', score:68, region:'Crystal River',  scars:['propeller'],                lat:28.88, lon:-82.59, sightings:3,  notes:'New individual, first recorded 2023' },
+  { id:'MAN-2018-2207', score:62, region:'Everglades NP',  scars:['entanglement'],             lat:25.28, lon:-80.90, sightings:7,  notes:'Monofilament entanglement scar, right flipper' },
+  { id:'MAN-2020-0478', score:58, region:'Blue Spring SP', scars:['natural'],                  lat:28.94, lon:-81.33, sightings:18, notes:'Known resident, no significant injury marks' },
+];
+
+function scarColor(s) {
+  const map = { 'propeller':'#ff6b35','boat-strike':'#388bfd','healed':'#e3b341','entanglement':'#bc8cff','natural':'#39d353','dorsal-left':'#ff6b35' };
+  return map[s] || '#888';
+}
+
+function drawThumbManatee(canvas, card) {
+  const w = canvas.width, h = canvas.height;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#0a0d10';
+  c.fillRect(0,0,w,h);
+  const cx = w/2, cy = h/2+4;
+  const sx = w/260, sy = h/140;
+  c.save();
+  c.translate(cx, cy);
+  c.scale(sx, sy);
+  c.fillStyle = '#4a5060';
+  c.beginPath();
+  c.ellipse(0, 0, 90, 34, 0, 0, Math.PI*2);
+  c.fill();
+  c.fillStyle = '#404852';
+  c.beginPath();
+  c.ellipse(-84, 5, 20, 28, -0.18, 0, Math.PI*2);
+  c.fill();
+  c.fillStyle = '#4e555e';
+  c.beginPath();
+  c.ellipse(84, 3, 24, 18, 0.1, 0, Math.PI*2);
+  c.fill();
+
+  // Draw scar marks
+  card.scars.forEach((s, i) => {
+    const sc = scarColor(s);
+    c.save();
+    c.strokeStyle = sc;
+    c.lineWidth = 3;
+    c.lineCap = 'round';
+    c.shadowColor = sc;
+    c.shadowBlur = 5;
+    const xs = -30 + i*30, xe = xs + 25;
+    const y = -5 + Math.sin(i)*10;
+    c.beginPath();
+    c.moveTo(xs, y);
+    c.lineTo(xe, y + 6);
+    c.stroke();
+    if (s === 'propeller') {
+      c.beginPath();
+      c.moveTo(xs+5, y-5);
+      c.lineTo(xe-5, y+11);
+      c.stroke();
+    }
+    c.restore();
+  });
+  c.restore();
+}
+
+// ─── SEARCH ───────────────────────────────────────────────────────
+function runSearch() {
+  if (!strokes.filter(s => s.tool !== 'erase').length) {
+    alert('Please draw at least one scar mark on the manatee first.');
+    return;
+  }
+  const btn = document.getElementById('searchBtn');
+  btn.disabled = true;
+  document.getElementById('resultsHeader').style.display = 'none';
+
+  const minConf = +document.getElementById('confSlider').value;
+  const topK = +document.getElementById('topKSlider').value;
+  const region = document.getElementById('regionSelect').value;
+
+  // Loading state
+  document.getElementById('resultsArea').innerHTML = `
+    <div class="loading-state">
+      <div class="progress-bar-wrap"><div class="progress-bar-fill"></div></div>
+      <div class="loading-steps">
+        <div class="lstep done">Serializing sketch descriptor</div>
+        <div class="lstep active">Querying XAI model · 500K imgs</div>
+        <div class="lstep">Ranking by scar similarity</div>
+        <div class="lstep">Applying region filter</div>
+      </div>
+      <div class="loading-text">Searching Florida database…</div>
+    </div>`;
+
+  setTimeout(() => {
+    document.querySelectorAll('.lstep')[1].classList.remove('active');
+    document.querySelectorAll('.lstep')[1].classList.add('done');
+    document.querySelectorAll('.lstep')[2].classList.add('active');
+  }, 700);
+  setTimeout(() => {
+    document.querySelectorAll('.lstep')[2].classList.remove('active');
+    document.querySelectorAll('.lstep')[2].classList.add('done');
+    document.querySelectorAll('.lstep')[3].classList.add('active');
+  }, 1400);
+
+  const t0 = Date.now();
+  setTimeout(() => {
+    let results = DB
+      .filter(r => r.score >= minConf)
+      .filter(r => region === 'all' || r.region.toLowerCase().includes(region))
+      .slice(0, topK);
+
+    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+    btn.textContent = '▶ Search 500K Images';
+    btn.disabled = false;
+
+    const hdr = document.getElementById('resultsHeader');
+    hdr.style.display = 'flex';
+    document.getElementById('resultsCount').textContent = `${results.length} match${results.length!==1?'es':''}`;
+    document.getElementById('resultsTime').textContent = `${elapsed}s · ${(Math.random()*0.4+0.8).toFixed(2)}M comparisons`;
+
+    if (!results.length) {
+      document.getElementById('resultsArea').innerHTML = `<div class="empty-state"><div class="empty-glyph">∅</div><div class="empty-text">No matches above<br>${minConf}% confidence</div></div>`;
+      return;
+    }
+
+    const html = results.map((r, i) => {
+      const rankClass = i===0?'rank-1':i===1?'rank-2':'rank-n';
+      const delay = i * 80;
+      return `
+        <div class="result-card ${i<2?'top-match':''}" style="animation-delay:${delay}ms" onclick="openCard('${r.id}')">
+          <div class="result-thumb">
+            <canvas id="thumb_${r.id.replace(/-/g,'_')}" width="280" height="80"></canvas>
+            <div class="rank-badge ${rankClass}">#${i+1}</div>
+            <div class="score-bar" style="width:${r.score}%"></div>
+          </div>
+          <div class="result-body">
+            <div class="result-id">
+              <span>${r.id}</span>
+              <span class="result-score">${r.score}%</span>
+            </div>
+            <div class="result-tags">
+              ${r.scars.map(s=>`<span class="rtag scar">${s}</span>`).join('')}
+              <span class="rtag region">${r.region}</span>
+              <span class="rtag">${r.sightings} sightings</span>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    document.getElementById('resultsArea').innerHTML = `<div class="results-list">${html}</div>`;
+
+    // Draw thumbnails
+    results.forEach(r => {
+      const tc = document.getElementById('thumb_'+r.id.replace(/-/g,'_'));
+      if (tc) drawThumbManatee(tc, r);
+    });
+
+    document.getElementById('statusText').textContent = `${results.length} matches found · ${elapsed}s search time`;
+  }, 2100);
+}
+
+function openCard(id) {
+  const r = DB.find(d => d.id === id);
+  if (!r) return;
+  alert(`${r.id}\nRegion: ${r.region}\nScore: ${r.score}%\nSightings: ${r.sightings}\n\nNotes: ${r.notes}\n\nCoords: ${r.lat.toFixed(4)}°N, ${Math.abs(r.lon).toFixed(4)}°W`);
+}
+
+// ─── INFO MODAL ───────────────────────────────────────────────────
+function showInfo() { document.getElementById('infoModal').classList.add('open'); }
+function closeInfo() { document.getElementById('infoModal').classList.remove('open'); }
+
+// ─── INIT ─────────────────────────────────────────────────────────
+window.addEventListener('resize', setupCanvas);
+setupCanvas();
+</script>
+</body>
+</html>
